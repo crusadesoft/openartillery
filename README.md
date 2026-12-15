@@ -54,27 +54,31 @@ reverse proxy (Cloudflare Tunnel, nginx, Caddy) in front for TLS.
 
 ## Deploy
 
-openartillery.net runs on a Netcup VPS that is only reachable over
-Tailscale, as the machine `vps` (`100.69.65.90`).
+openartillery.net runs on the crusadesoft VPS, next to crusadesoft.com and
+other services. The commands below use the SSH host alias `crusadesoft`.
 
 - Checkout: `/opt/artillery`, a plain clone of this repo's `main`.
 - Secrets: `/opt/artillery/.env` on the box (not in git).
 - `/opt/artillery/docker-compose.override.yml` (also not in git) keeps
-  Postgres and Redis off the public ports and binds the server to
-  `127.0.0.1:2567`.
-- Ingress: the `cloudflared` systemd service tunnels openartillery.net and
-  www.openartillery.net to `127.0.0.1:2567` (`/etc/cloudflared/config.yml`).
-  There is no nginx or Caddy.
+  Postgres and Redis off the public ports, binds the server to
+  `127.0.0.1:2567`, caps each container's memory, and names the Docker
+  network bridge `br-artillery`.
+- Firewall: `/etc/nftables.conf` drops forwarded traffic except for
+  `br-artillery`, so the containers lose their network if that bridge is
+  renamed. Image builds use the host network for the same reason.
+- Ingress: the `cloudflared-artillery` systemd service tunnels
+  openartillery.net and www.openartillery.net to `127.0.0.1:2567`
+  (`/etc/cloudflared/artillery.yml`). The separate `cloudflared` service is
+  for crusadesoft.com. There is no nginx or Caddy.
 - CI only lints, tests and builds the image; it does not deploy.
 
-To ship what's on `main` (push first), from a machine signed in to Tailscale:
+To ship what's on `main` (push first):
 
 ```bash
-ssh root@100.69.65.90 'cd /opt/artillery && docker tag artillery-server:latest artillery-server:rollback && git fetch && git reset --hard origin/main && docker compose up -d --build server'
+ssh crusadesoft 'cd /opt/artillery && docker tag artillery-server:latest artillery-server:rollback && git fetch && git reset --hard origin/main && docker compose up -d --build server'
 ```
 
-Tailscale SSH may ask you to approve the login in a browser first. The
-build takes a few minutes while the old container keeps serving, then
+The build takes a few minutes while the old container keeps serving, then
 compose swaps containers, so the site is down for a few seconds. The
 server applies database migrations when it boots.
 
@@ -84,13 +88,13 @@ box itself and return 404 through Cloudflare. To open the monitor, forward the
 port and browse to http://localhost:2567/colyseus/:
 
 ```bash
-ssh -N -L 2567:127.0.0.1:2567 root@100.69.65.90
+ssh -N -L 2567:127.0.0.1:2567 crusadesoft
 ```
 
 To roll back to the image that was running before the last deploy:
 
 ```bash
-ssh root@100.69.65.90 'cd /opt/artillery && docker tag artillery-server:rollback artillery-server:latest && docker compose up -d --no-build --force-recreate server'
+ssh crusadesoft 'cd /opt/artillery && docker tag artillery-server:rollback artillery-server:latest && docker compose up -d --no-build --force-recreate server'
 ```
 
 ## Contributing
